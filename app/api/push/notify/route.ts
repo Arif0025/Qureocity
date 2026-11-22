@@ -18,8 +18,28 @@ type Recipient = {
 };
 type MobileRecipient = { user_id: string; role: string; expo_push_token: string; device_label: string };
 
-async function sendExpoPush(target: MobileRecipient, message: ReturnType<typeof buildMessage>, ttl: number) {
+async function sessionCanUseWalkInExtension(supabase: ReturnType<typeof createServiceRoleClient>, sessionId?: string) {
+  if (!sessionId) return false;
+  const { data: session, error: sessionError } = await supabase.from('play_sessions')
+    .select('id,child_id,start_time,status,duration_mins,special_pass_id').eq('id', sessionId).maybeSingle();
+  if (sessionError || !session || session.status !== 'active' || session.duration_mins == null || session.special_pass_id) return false;
+  const visitDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(session.start_time));
+  const { data: subscriptions, error: subscriptionError } = await supabase.from('child_subscriptions')
+    .select('active,expires_on,max_visits,visits_used,started_on').eq('child_id', session.child_id).lte('started_on', visitDay);
+  if (subscriptionError) return false;
+  const hasActiveMembership = (subscriptions ?? []).some((item) => item.active
+    && (!item.expires_on || item.expires_on >= visitDay)
+    && (item.max_visits == null || (item.visits_used ?? 0) < item.max_visits));
+  return !hasActiveMembership;
+}
+
+async function sendExpoPush(target: MobileRecipient, message: ReturnType<typeof buildMessage>, ttl: number, event: PushEventType, sessionId: string | undefined, canExtend: boolean) {
   try {
+    const categoryId = event === 'child_checkout' && target.role === 'admin'
+      ? 'qcity_checkout_admin'
+      : canExtend && (event === 'session_ending' || event === 'session_overdue')
+        ? 'qcity_session_extend'
+        : undefined;
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Accept-encoding': 'gzip, deflate', 'Content-Type': 'application/json' },
@@ -30,7 +50,8 @@ async function sendExpoPush(target: MobileRecipient, message: ReturnType<typeof 
         sound: 'default',
         channelId: 'staff-updates',
         ttl,
-        data: { event: 'mobile-event', url: message.url, tag: message.tag },
+        ...(categoryId ? { categoryId } : {}),
+        data: { event, url: message.url, tag: message.tag, ...(sessionId ? { session_id: sessionId } : {}) },
       }),
     });
     if (!response.ok) return 'failed' as const;
@@ -129,6 +150,9 @@ export async function POST(req: NextRequest) {
   // Time-based alerts go stale fast; everything else can wait a while
   // for a phone that is briefly offline.
   const ttl = event === "session_ending" ? 10 * 60 : 60 * 60;
+  const canExtendWalkIn = event === 'session_ending' || event === 'session_overdue'
+    ? await sessionCanUseWalkInExtension(supabase, ctx.session_id)
+    : false;
 
   // One inbox row per user rather than per registered device. Batch the
   // write and let it run alongside push delivery so persistence adds no
@@ -186,7 +210,7 @@ export async function POST(req: NextRequest) {
   );
   const mobileResults = await Promise.all(mobileRecipients.map(async (r) => {
     const message = buildMessage(event, ctx, r.role === "admin" ? "admin" : "staff");
-    const result = await sendExpoPush(r, message, ttl);
+    const result = await sendExpoPush(r, message, ttl, event, ctx.session_id, canExtendWalkIn);
     if (result === 'gone') {
       await supabase.from('mobile_push_devices').delete().eq('expo_push_token', r.expo_push_token);
     }

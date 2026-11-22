@@ -15,6 +15,8 @@ import {
 } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { colors } from '../theme/tokens';
+import * as Notifications from 'expo-notifications';
+import { extendWalkInSession, NOTIFICATION_ACTIONS } from '../lib/notificationActions';
 import MobileNotifications from '../components/MobileNotifications';
 import AccountSecurity from '../components/AccountSecurity';
 import StaffAttendance from './StaffAttendance';
@@ -170,6 +172,7 @@ export default function StaffDashboard({
   const [now, setNow] = useState(() => Date.now());
   const entrance = useRef(new Animated.Value(0)).current;
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledNotificationIds = useRef(new Set<string>());
   const todayKey = useMemo(() => istDateKey(), []);
 
   const loadSnapshot = useCallback(async (manual = false) => {
@@ -222,6 +225,33 @@ export default function StaffDashboard({
       void supabase.removeChannel(channel);
     };
   }, [loadSnapshot]);
+
+  const handleNotificationAction = useCallback(async (response: Notifications.NotificationResponse) => {
+    if (response.actionIdentifier !== NOTIFICATION_ACTIONS.extend30 && response.actionIdentifier !== NOTIFICATION_ACTIONS.extend60) return;
+    const id = response.notification.request.identifier;
+    if (handledNotificationIds.current.has(id)) return;
+    handledNotificationIds.current.add(id);
+    const data = response.notification.request.content.data as { session_id?: unknown };
+    if (typeof data.session_id !== 'string' || !data.session_id) { Alert.alert('Could not extend time', 'This notification is missing its visit reference.'); return; }
+    const minutes = response.actionIdentifier === NOTIFICATION_ACTIONS.extend30 ? 30 : 60;
+    try {
+      await extendWalkInSession(data.session_id, minutes);
+      await loadSnapshot(true);
+      Alert.alert('Time extended', `${minutes === 60 ? '1 hour' : '30 minutes'} added to the walk-in session.`);
+    } catch (cause) {
+      Alert.alert('Could not extend time', cause instanceof Error ? cause.message : 'Refresh the on-site list and try again.');
+    }
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(response => {
+      void handleNotificationAction(response).finally(() => { void Notifications.clearLastNotificationResponseAsync(); });
+    });
+    void Notifications.getLastNotificationResponseAsync().then(response => {
+      if (response) void handleNotificationAction(response).finally(() => { void Notifications.clearLastNotificationResponseAsync(); });
+    });
+    return () => subscription.remove();
+  }, [handleNotificationAction]);
 
   const extendSession = (child: OnSiteChild, minutes: 30 | 60) => {
     Alert.alert(

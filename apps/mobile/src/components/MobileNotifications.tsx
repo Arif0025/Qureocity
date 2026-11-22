@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
 import { colors } from '../theme/tokens';
+import { MESSAGE_CHANNEL_KEY, registerNotificationCategories, type MessageChannel } from '../lib/notificationActions';
 
 const C = { ...colors, tint: colors.plumTint, dark: colors.plumDark };
 const TOKEN_KEY = 'qureocity.mobile-push-token';
@@ -25,6 +26,7 @@ export default function MobileNotifications() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [messageChannel, setMessageChannel] = useState<MessageChannel>('whatsapp');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,6 +37,8 @@ export default function MobileNotifications() {
     else {
       const next = data as SettingsResponse;
       setSettings(next);
+      const savedChannel = await SecureStore.getItemAsync(MESSAGE_CHANNEL_KEY).catch(() => null);
+      setMessageChannel(savedChannel === 'sms' ? 'sms' : 'whatsapp');
       if (next.role === 'admin') {
         const { data: overview, error: overviewError } = await supabase.rpc('admin_notification_overview');
         if (overviewError) setError(overviewError.message);
@@ -51,6 +55,7 @@ export default function MobileNotifications() {
       const permission = await Notifications.getPermissionsAsync();
       const granted = permission.granted || (await Notifications.requestPermissionsAsync()).granted;
       if (!granted) throw new Error('Allow notifications in your phone settings to enable alerts.');
+      await registerNotificationCategories();
       if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('staff-updates', { name: 'Staff updates', importance: Notifications.AndroidImportance.HIGH, vibrationPattern: [0, 250, 250, 250], lightColor: '#7A558C' });
       const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
       if (typeof projectId !== 'string' || !projectId) throw new Error('The Expo project ID is missing from the app configuration.');
@@ -86,6 +91,12 @@ export default function MobileNotifications() {
     setSettings(current => current ? { ...current, events: current.events.map(item => item.event_type === event ? { ...item, enabled } : item) } : current);
     const { error: saveError } = await supabase.rpc('push_set_preference', { p_event: event, p_enabled: enabled });
     if (saveError) { setError(saveError.message); await load(); }
+  };
+
+  const setMessageChannelPreference = async (channel: MessageChannel) => {
+    setMessageChannel(channel);
+    try { await SecureStore.setItemAsync(MESSAGE_CHANNEL_KEY, channel); }
+    catch { setError('Could not save the notification message app preference.'); }
   };
 
   const saveRule = async (rule: Rule, patch: Partial<Rule>) => {
@@ -131,6 +142,7 @@ export default function MobileNotifications() {
     {loading ? <ActivityIndicator color={C.plum} /> : <>
     <View style={styles.deviceRow}><View style={{ flex: 1 }}><Text style={styles.deviceTitle}>{settings?.device_registered ? 'This phone is connected' : 'This phone is not connected'}</Text><Text style={styles.copy}>{settings?.device_registered ? 'Turn on the event switches you want below.' : 'Enable this phone, then choose event switches below. Staff delivery also depends on admin rules.'}</Text></View><Pressable disabled={busy} onPress={settings?.device_registered ? unregisterDevice : () => void registerDevice()} style={[styles.button, busy && styles.disabled]}><Text style={styles.buttonText}>{busy ? 'Please wait…' : settings?.device_registered ? 'Turn off' : 'Enable'}</Text></Pressable></View>
       {settings?.events.map(event => <View key={event.event_type} style={styles.eventRow}><Text style={styles.eventTitle}>{EVENT_LABELS[event.event_type] ?? event.event_type.replaceAll('_', ' ')}</Text><Switch value={event.enabled} onValueChange={value => void setPreference(event.event_type, value)} trackColor={{ false: '#D8D1D9', true: '#C8B7D0' }} thumbColor={event.enabled ? C.plum : '#FFFFFF'} accessibilityLabel={`Notify me: ${EVENT_LABELS[event.event_type] ?? event.event_type}`} /></View>)}
+      {settings?.role === 'admin' ? <View style={styles.messagePreference}><Text style={styles.eventTitle}>Checkout message button opens</Text><View style={styles.scopeRow}>{([['whatsapp', 'WhatsApp'], ['sms', 'SMS']] as const).map(([channel, label]) => <Pressable key={channel} accessibilityRole="radio" accessibilityState={{ selected: messageChannel === channel }} onPress={() => void setMessageChannelPreference(channel)} style={[styles.scopeOption, messageChannel === channel && styles.scopeOptionOn]}><Text style={[styles.scopeText, messageChannel === channel && styles.scopeTextOn]}>{label}</Text></Pressable>)}</View><Text style={styles.copy}>Tap Message on a checkout alert to open the selected app with the draft ready.</Text></View> : null}
       {settings?.device_registered ? <Pressable disabled={busy} onPress={() => void sendTest()} style={[styles.testButton, busy && styles.disabled]}><Text style={styles.testText}>{busy ? 'Sending…' : 'Send test notification'}</Text></Pressable> : null}
       {settings?.role === 'admin' ? <View style={styles.adminRules}><Text style={styles.adminTitle}>Venue-wide event rules</Text><Text style={styles.copy}>Controls who can receive each enabled event. Staff still choose their own alerts above.</Text>{rules.map(rule => <View key={rule.event_type} style={styles.ruleCard}><View style={styles.ruleHeading}><Text style={styles.eventTitle}>{EVENT_LABELS[rule.event_type] ?? rule.event_type.replaceAll('_',' ')}</Text><Switch value={rule.enabled} onValueChange={value => void saveRule(rule,{enabled:value})} trackColor={{false:'#D8D1D9',true:'#C8B7D0'}} thumbColor={rule.enabled?C.plum:'#FFFFFF'} accessibilityLabel={`Enable venue event: ${rule.event_type}`} /></View>{rule.event_type==='employee_leave'?<Text style={styles.copy}>Recipients · Admins</Text>:<View style={styles.scopeRow}>{([['none','Admins'],['on_duty','On duty'],['all','All staff']] as const).map(([scope,label])=><Pressable key={scope} disabled={!rule.enabled} onPress={()=>void saveRule(rule,{employee_scope:scope})} style={[styles.scopeOption,rule.employee_scope===scope&&styles.scopeOptionOn,!rule.enabled&&styles.disabled]}><Text style={[styles.scopeText,rule.employee_scope===scope&&styles.scopeTextOn]}>{label}</Text></Pressable>)}</View>}{['child_checkin','child_checkout','session_ending','session_overdue','new_registration','party_registration'].includes(rule.event_type)?<View style={styles.ruleHeading}><Text style={styles.copy}>Include child's name</Text><Switch disabled={!rule.enabled} value={rule.show_child_name} onValueChange={value=>void saveRule(rule,{show_child_name:value})} trackColor={{false:'#D8D1D9',true:'#C8B7D0'}} thumbColor={rule.show_child_name?C.plum:'#FFFFFF'} /></View>:null}</View>)}</View> : null}
     </>}
@@ -149,6 +161,7 @@ const styles = StyleSheet.create({
   eventTitle: { flex: 1, color: C.ink, fontSize: 11, fontWeight: '600' }, testButton: { alignSelf: 'flex-start', marginTop: 12, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.tint },
   testText: { color: C.dark, fontSize: 10, fontWeight: '800' },
   adminRules: { marginTop: 18, borderTopWidth: 1, borderColor: C.line, paddingTop: 13 }, adminTitle: { color: C.ink, fontSize: 12, fontWeight: '800' },
+  messagePreference: { marginTop: 13, borderTopWidth: 1, borderColor: C.line, paddingTop: 11 },
   ruleCard: { borderTopWidth: 1, borderColor: C.line, paddingTop: 8, marginTop: 9 }, ruleHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   scopeRow: { flexDirection: 'row', gap: 5, paddingVertical: 7 }, scopeOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 30, borderRadius: 8, borderWidth: 1, borderColor: C.line, paddingHorizontal: 3 },
   scopeOptionOn: { borderColor: C.plum, backgroundColor: C.tint }, scopeText: { color: C.muted, fontSize: 9, fontWeight: '700' }, scopeTextOn: { color: C.dark },

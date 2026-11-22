@@ -22,9 +22,11 @@ import AdminStaff from './AdminStaff';
 import AdminSettings from './AdminSettings';
 import { colors } from '../theme/tokens';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import AdminGlobalSearch from '../components/AdminGlobalSearch';
 import NativeMessageComposer from '../components/NativeMessageComposer';
-import type { MessageTemplateEvent, MessageTemplateValues } from '../lib/messageTemplates';
+import { missingTemplateValues, renderMessageTemplate, type MessageTemplateEvent, type MessageTemplateValues } from '../lib/messageTemplates';
+import { extendWalkInSession, MESSAGE_CHANNEL_KEY, NOTIFICATION_ACTIONS, openCustomerMessage, type MessageChannel } from '../lib/notificationActions';
 import AdminLeaveRequests from './AdminLeaveRequests';
 import AdminPartyRequests from './AdminPartyRequests';
 import AdminExpiryAlerts from './AdminExpiryAlerts';
@@ -265,15 +267,52 @@ export default function AdminDashboard({
     const responseId = request.identifier;
     if (handledNotificationIds.current.has(responseId)) return;
     handledNotificationIds.current.add(responseId);
-    const data = request.content.data as { url?: unknown };
+    const data = request.content.data as { url?: unknown; session_id?: unknown };
+    const sessionId = typeof data.session_id === 'string' ? data.session_id : '';
+    if (response.actionIdentifier === NOTIFICATION_ACTIONS.extend30 || response.actionIdentifier === NOTIFICATION_ACTIONS.extend60) {
+      if (!sessionId) { Alert.alert('Could not extend time', 'This notification is missing its visit reference.'); return; }
+      const minutes = response.actionIdentifier === NOTIFICATION_ACTIONS.extend30 ? 30 : 60;
+      try {
+        await extendWalkInSession(sessionId, minutes);
+        Alert.alert('Time extended', `${minutes === 60 ? '1 hour' : '30 minutes'} added to the walk-in session.`);
+      } catch (cause) { Alert.alert('Could not extend time', cause instanceof Error ? cause.message : 'Refresh the on-site list and try again.'); }
+      return;
+    }
+    if (response.actionIdentifier === NOTIFICATION_ACTIONS.message) {
+      if (!sessionId) { Alert.alert('Could not prepare message', 'This notification is missing its visit reference.'); return; }
+      const { data: checkins, error: checkinError } = await supabase.rpc('admin_today_checkin_list', { p_day: todayKey, p_visit_type: null });
+      if (checkinError) { Alert.alert('Could not prepare message', checkinError.message); return; }
+      const row = ((checkins ?? []) as Record<string, unknown>[]).find(item => String(item.session_id) === sessionId);
+      if (!row) { Alert.alert('Visit not found', 'This visit is no longer in today’s check-in list.'); return; }
+      const phone = String(row.parent_phone ?? '');
+      const parentName = String(row.parent_name ?? 'Parent');
+      const childName = String(row.child_name ?? 'your child');
+      if (!phone) { Alert.alert('Phone number unavailable', 'No parent phone number is recorded for this visit.'); return; }
+      const { data: templateRow } = await supabase.from('message_templates').select('body').eq('event_key', 'child_checkout_push').eq('is_active', true).eq('is_default', true).maybeSingle();
+      const body = typeof templateRow?.body === 'string' ? templateRow.body : 'Hi {{parent_name}}! This is {{business_name}} — {{child_name}} has finished today’s visit. Let us know if you need anything.';
+      let dateOfBirth: string | undefined;
+      if (/{{\s*(?:date_of_birth|birthday_date)\s*}}/i.test(body)) {
+        const { data: dob } = await supabase.rpc('staff_child_dob_for_contact', { p_phone: phone, p_child_name: childName });
+        if (typeof dob === 'string') dateOfBirth = dob;
+      }
+      const values = { parent_name: parentName, child_name: childName, business_name: 'QureoCity', checkout_time: row.checked_out_at ? localClock(String(row.checked_out_at)) : '', date_of_birth: dateOfBirth };
+      const preview = renderMessageTemplate(body, values);
+      const missing = missingTemplateValues(body, values);
+      if (missing.length) { Alert.alert('Message needs more details', `Add values for: ${missing.join(', ')} in the saved checkout format.`); return; }
+      const savedChannel = await SecureStore.getItemAsync(MESSAGE_CHANNEL_KEY).catch(() => null);
+      const channel: MessageChannel = savedChannel === 'sms' ? 'sms' : 'whatsapp';
+      try { await openCustomerMessage(phone, preview, channel); }
+      catch { Alert.alert('Could not open message app', 'Check that WhatsApp or SMS is available on this device.'); }
+      return;
+    }
     if (typeof data.url !== 'string') return;
     let url: URL;
     try { url = new URL(data.url, 'https://qureocity.app'); } catch { return; }
-    const sessionId = url.searchParams.get('message_session');
-    if (!sessionId) return;
+    const routeSessionId = url.searchParams.get('message_session');
+    if (!routeSessionId) return;
     const { data: checkins, error: checkinError } = await supabase.rpc('admin_today_checkin_list', { p_day: todayKey, p_visit_type: null });
     if (checkinError) { Alert.alert('Could not open message', checkinError.message); return; }
-    const row = ((checkins ?? []) as Record<string, unknown>[]).find(item => String(item.session_id) === sessionId);
+    const row = ((checkins ?? []) as Record<string, unknown>[]).find(item => String(item.session_id) === routeSessionId);
     if (!row) { Alert.alert('Visit not found', 'This visit is no longer in today’s check-in list. Open Customers to find the family.'); return; }
     const event: MessageTemplateEvent = url.searchParams.get('message_event') === 'child_checkout_push' ? 'child_checkout_push' : 'customer_contact';
     const parentName = String(row.parent_name ?? 'Parent');
@@ -284,8 +323,8 @@ export default function AdminDashboard({
   }, [todayKey]);
 
   useEffect(() => {
-    const subscription = Notifications.addNotificationResponseReceivedListener(response => { void openMessageFromNotification(response); });
-    void Notifications.getLastNotificationResponseAsync().then(response => { if (response) void openMessageFromNotification(response); });
+    const subscription = Notifications.addNotificationResponseReceivedListener(response => { void openMessageFromNotification(response).finally(() => { void Notifications.clearLastNotificationResponseAsync(); }); });
+    void Notifications.getLastNotificationResponseAsync().then(response => { if (response) void openMessageFromNotification(response).finally(() => { void Notifications.clearLastNotificationResponseAsync(); }); });
     return () => subscription.remove();
   }, [openMessageFromNotification]);
 

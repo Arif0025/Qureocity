@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -19,6 +19,7 @@ import StaffDashboard from './src/screens/StaffDashboard';
 import { StaffSessionProvider, useStaffSession } from './src/auth/StaffSession';
 import { supabaseConfigError } from './src/lib/supabase';
 import { colors } from './src/theme/tokens';
+import { registerNotificationCategories } from './src/lib/notificationActions';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -37,6 +38,8 @@ function NativeApp() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
+
+  useEffect(() => { void registerNotificationCategories().catch((cause) => console.warn('Could not register notification actions', cause)); }, []);
 
   if (status === 'loading') {
     return <View style={styles.loading}><ActivityIndicator size="large" color={C.plum} /></View>;
