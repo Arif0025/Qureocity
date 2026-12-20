@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useWidgetSession } from './src/lib/widgets';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useFonts } from 'expo-font';
 import {
   ActivityIndicator,
-  Image,
+  Animated,
+  Easing,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -15,11 +19,17 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import AdminDashboard from './src/screens/AdminDashboard';
+import { ThemeProvider, useAppTheme } from './src/theme/ThemeContext';
 import StaffDashboard from './src/screens/StaffDashboard';
+import Onboarding from './src/screens/Onboarding';
 import { StaffSessionProvider, useStaffSession } from './src/auth/StaffSession';
 import { supabaseConfigError } from './src/lib/supabase';
-import { colors } from './src/theme/tokens';
 import { registerNotificationCategories } from './src/lib/notificationActions';
+import { refreshPushRegistration } from './src/lib/pushRegistration';
+import Icon from './src/components/Icon';
+import AdminBrandLogo from './src/components/AdminBrandLogo';
+import { ConfirmationProvider } from './src/components/ThemedConfirmation';
+import { usePlanFormTheme } from './src/theme/planFormTheme';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -30,28 +40,83 @@ Notifications.setNotificationHandler({
   }),
 });
 
-const C = colors;
-
 function NativeApp() {
-  const { status, profile, signIn, signOut } = useStaffSession();
+  const { status, profile, needsOnboarding, signIn, signOut, refreshOnboarding } = useStaffSession();
+  const { mode, palette, toggleTheme } = useAppTheme();
+  const form = usePlanFormTheme();
+  const [fontsLoaded] = useFonts({
+    ArchivoBlack: require('./assets/Archivo-Black.ttf'),
+    InstrumentMedium: require('./assets/InstrumentSans-Medium.ttf'),
+    LexendBold: require('./assets/Lexend-Bold.ttf'),
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
+  const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const loginLift = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, (event) => {
+      const lift = Platform.OS === 'android'
+        ? Math.min(Math.max(event.endCoordinates.height * 0.4, 72), 155)
+        : Math.min(event.endCoordinates.height * 0.12, 60);
+      Animated.timing(loginLift, {
+        toValue: -lift,
+        duration: 460,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+    const hide = Keyboard.addListener(hideEvent, () => {
+      Animated.timing(loginLift, {
+        toValue: 0,
+        duration: 380,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => { show.remove(); hide.remove(); };
+  }, [loginLift]);
 
   useEffect(() => { void registerNotificationCategories().catch((cause) => console.warn('Could not register notification actions', cause)); }, []);
 
+  // Re-register this phone for pushes after each sign-in (a fresh APK install gets a new token).
+  const signedInId = status === 'signed-in' && profile && !needsOnboarding ? profile.id : null;
+  useWidgetSession(signedInId, profile?.role, status === 'loading');
+  useEffect(() => {
+    if (!signedInId) return;
+    void refreshPushRegistration().catch((cause) => console.warn('Could not refresh push registration', cause));
+  }, [signedInId]);
+
+  // A "terms updated" push received while the app is open shows the new terms straight away.
+  useEffect(() => {
+    const subscription = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as { event?: unknown } | undefined;
+      if (data?.event === 'terms_updated') void refreshOnboarding().catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [refreshOnboarding]);
+
   if (status === 'loading') {
-    return <View style={styles.loading}><ActivityIndicator size="large" color={C.plum} /></View>;
+    return <View style={[styles.loading, { backgroundColor: palette.bg }]}>
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
+      <ActivityIndicator accessibilityLabel="Loading account" color={form.save.backgroundColor} />
+    </View>;
   }
 
   if (status === 'signed-in' && profile) {
+    if (needsOnboarding) return <Onboarding />;
     return profile.role === 'admin'
       ? <AdminDashboard employeeName={profile.name} onSignOut={signOut} />
       : <StaffDashboard employeeName={profile.name} onSignOut={signOut} />;
   }
 
   const submit = async () => {
+    if (signingIn) return;
     if (supabaseConfigError) { setError(supabaseConfigError); return; }
     if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
     setError('');
@@ -67,51 +132,82 @@ function NativeApp() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView style={[styles.flex, { backgroundColor: palette.bg }]} edges={['top', 'bottom']}>
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.loginContent} keyboardShouldPersistTaps="handled">
-          <Image source={require('./assets/qureocity-login.png')} style={styles.logo} resizeMode="contain" accessibilityLabel="QureoCity" />
-          <Text style={styles.eyebrow}>STAFF PORTAL</Text>
-          <Text style={styles.title}>Welcome back</Text>
-          <Text style={styles.subtitle}>Sign in to continue to your workspace.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            hitSlop={11} onPress={toggleTheme} style={({ pressed }) => [styles.themeToggle, pressed && styles.pressed]}>
+            <Icon name={mode === 'dark' ? 'sun' : 'moon'} size={23} color={palette.text} />
+          </Pressable>
 
-          <View style={styles.form}>
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              accessibilityLabel="Email"
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              onSubmitEditing={() => undefined}
-              placeholder="you@qureocity.com"
-              placeholderTextColor={C.muted}
-              returnKeyType="next"
-              style={styles.input}
-              value={email}
-            />
-            <Text style={styles.label}>Password</Text>
-            <TextInput
-              accessibilityLabel="Password"
-              autoCapitalize="none"
-              autoComplete="password"
-              onChangeText={setPassword}
-              onSubmitEditing={() => void submit()}
-              placeholder="Enter your password"
-              placeholderTextColor={C.muted}
-              returnKeyType="go"
-              secureTextEntry
-              style={styles.input}
-              value={password}
-            />
-            {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-            <Pressable accessibilityRole="button" disabled={signingIn} onPress={() => void submit()} style={({ pressed }) => [styles.button, pressed && styles.pressed, signingIn && styles.disabled]}>
-              {signingIn ? <ActivityIndicator color={C.white} /> : <Text style={styles.buttonText}>Sign in</Text>}
-            </Pressable>
-          </View>
-          <Text style={styles.footer}>QureoCity staff access</Text>
+          <Animated.View style={[styles.signIn, styles.signInAnimated, { transform: [{ translateY: loginLift }] }]}>
+            <AdminBrandLogo large style={styles.signInLogo} />
+            <Text accessibilityRole="header" style={[styles.title, { color: palette.text }, fontsLoaded && styles.archivo]}>Welcome back</Text>
+            <Text style={[styles.subtitle, { color: palette.textMuted }, fontsLoaded && styles.instrument]}>Sign in with your staff or admin account.</Text>
+            <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.outline }]}>
+              <Text style={[form.label, fontsLoaded && styles.instrument]}>Email</Text>
+              <TextInput
+                accessibilityLabel="Email"
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                keyboardAppearance={mode}
+                editable={!signingIn}
+                onChangeText={setEmail}
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
+                placeholder="you@qureocity.com"
+                placeholderTextColor={palette.textMuted}
+                returnKeyType="next"
+                style={[form.input, styles.input, { backgroundColor: palette.surfaceLow }, fontsLoaded && styles.instrument]}
+                value={email}
+              />
+              <Text style={[form.label, styles.passwordLabel, fontsLoaded && styles.instrument]}>Password</Text>
+              <View style={[styles.passwordRow, { backgroundColor: palette.surfaceLow, borderColor: palette.outline }]}>
+                <TextInput
+                  ref={passwordInputRef}
+                  accessibilityLabel="Password"
+                  autoCapitalize="none"
+                  autoComplete="password"
+                  keyboardAppearance={mode}
+                  editable={!signingIn}
+                  onChangeText={setPassword}
+                  onSubmitEditing={() => void submit()}
+                  placeholder="Enter your password"
+                  placeholderTextColor={palette.textMuted}
+                  returnKeyType="go"
+                  secureTextEntry={!showPassword}
+                  style={[styles.passwordInput, { color: palette.text }, fontsLoaded && styles.instrument]}
+                  value={password}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  onPress={() => setShowPassword((value) => !value)}
+                  style={styles.passwordToggle}
+                >
+                  <Text style={[styles.passwordToggleText, { color: palette.primary }, fontsLoaded && styles.instrument]}>
+                    {showPassword ? 'Hide' : 'Show'}
+                  </Text>
+                </Pressable>
+              </View>
+              {error ? (
+                <View accessibilityRole="alert" style={[styles.errorBanner, { backgroundColor: palette.crimsonBg }]}>
+                  <Text style={[styles.error, { color: palette.crimson }, fontsLoaded && styles.instrument]}>{error}</Text>
+                </View>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: signingIn, busy: signingIn }}
+                disabled={signingIn}
+                onPress={() => void submit()}
+                style={({ pressed }) => [form.save, styles.button, pressed && styles.pressed, signingIn && styles.disabled]}
+              >
+                {signingIn ? <ActivityIndicator color={form.saveText.color} /> : <Text style={[form.saveText, styles.buttonText, fontsLoaded && styles.instrument]}>Sign in</Text>}
+              </Pressable>
+            </View>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -122,7 +218,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StaffSessionProvider>
-        <NativeApp />
+        <ThemeProvider><ConfirmationProvider><NativeApp /></ConfirmationProvider></ThemeProvider>
       </StaffSessionProvider>
     </SafeAreaProvider>
   );
@@ -130,20 +226,27 @@ export default function App() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  safeArea: { flex: 1, backgroundColor: C.canvas },
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.canvas },
-  loginContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 28, paddingVertical: 36 },
-  logo: { width: 150, height: 64, alignSelf: 'center', marginBottom: 34 },
-  eyebrow: { color: C.plum, fontSize: 10, fontWeight: '900', letterSpacing: 1.8, textAlign: 'center' },
-  title: { color: C.ink, fontSize: 29, lineHeight: 36, fontWeight: '900', textAlign: 'center', marginTop: 9 },
-  subtitle: { color: C.muted, fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 7 },
-  form: { marginTop: 32 },
-  label: { color: C.ink, fontSize: 12, fontWeight: '800', marginBottom: 8, marginTop: 16 },
-  input: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, paddingHorizontal: 15, color: C.ink, fontSize: 14 },
-  error: { color: C.coral, fontSize: 12, lineHeight: 18, marginTop: 12 },
-  button: { minHeight: 52, borderRadius: 15, backgroundColor: C.plum, alignItems: 'center', justifyContent: 'center', marginTop: 24 },
-  buttonText: { color: C.white, fontSize: 14, fontWeight: '900' },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  loginContent: { flexGrow: 1, paddingHorizontal: 22, paddingVertical: 16, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  themeToggle: { alignSelf: 'flex-end' },
+  signIn: { flexGrow: 1, justifyContent: 'center', paddingVertical: 26 },
+  signInAnimated: { width: '100%' },
+  signInLogo: { alignSelf: 'center', marginBottom: 15 },
+  title: { fontSize: 32, fontWeight: '900', textAlign: 'center' },
+  subtitle: { fontSize: 15, lineHeight: 22, marginTop: 8, textAlign: 'center' },
+  card: { marginTop: 20, borderRadius: 24, borderWidth: 1, padding: 18 },
+  input: { minHeight: 50 },
+  passwordLabel: { marginTop: 14 },
+  passwordRow: { minHeight: 50, borderRadius: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 4 },
+  passwordInput: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 12 },
+  passwordToggle: { minWidth: 54, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  passwordToggleText: { fontSize: 13, fontWeight: '600' },
+  errorBanner: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginTop: 14 },
+  error: { fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  button: { minHeight: 52, marginTop: 20 },
+  buttonText: { fontSize: 15, fontWeight: '700' },
+  archivo: { fontFamily: 'ArchivoBlack', fontWeight: 'normal' },
+  instrument: { fontFamily: 'InstrumentMedium', fontWeight: 'normal' },
   pressed: { opacity: 0.84 },
   disabled: { opacity: 0.65 },
-  footer: { color: C.muted, fontSize: 11, textAlign: 'center', marginTop: 30 },
 });

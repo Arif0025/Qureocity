@@ -3,6 +3,7 @@ import { Linking, Platform } from 'react-native';
 import { supabase } from './supabase';
 
 export const NOTIFICATION_ACTIONS = {
+  viewDailyLog: 'view_daily_log',
   message: 'message_customer',
   extend30: 'extend_30',
   extend60: 'extend_60',
@@ -19,7 +20,7 @@ export type MessageChannel = 'whatsapp' | 'sms';
 export async function registerNotificationCategories() {
   await Promise.all([
     Notifications.setNotificationCategoryAsync(NOTIFICATION_CATEGORIES.checkoutAdmin, [
-      { identifier: NOTIFICATION_ACTIONS.message, buttonTitle: 'Message', options: { opensAppToForeground: true } },
+      { identifier: NOTIFICATION_ACTIONS.viewDailyLog, buttonTitle: 'View daily log', options: { opensAppToForeground: true } },
     ]),
     Notifications.setNotificationCategoryAsync(NOTIFICATION_CATEGORIES.sessionExtend, [
       { identifier: NOTIFICATION_ACTIONS.extend30, buttonTitle: '+30 min', options: { opensAppToForeground: true } },
@@ -28,7 +29,7 @@ export async function registerNotificationCategories() {
   ]);
 }
 
-export async function extendWalkInSession(sessionId: string, minutes: 30 | 60) {
+export async function extendSessionTime(sessionId: string, minutes: 30 | 60) {
   const { data, error } = await supabase.rpc('staff_extend_walkin_session', { p_session_id: sessionId, p_minutes: minutes });
   if (error) throw error;
   return data as { ok?: boolean; added_minutes?: number; end_time?: string } | null;

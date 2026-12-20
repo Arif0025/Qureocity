@@ -1,0 +1,27 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_panel" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+  <ImageView android:id="@+id/glassHighlight" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_glass_highlight" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="8dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <TextView android:id="@+id/brand" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textStyle="bold" android:text="QureoCity" android:textColor="@color/qc_text" android:textSize="16sp" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/refresh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:padding="4dp" android:text="Refresh" android:textColor="@color/qc_text" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"/>
+  </LinearLayout>
+  <FrameLayout android:id="@+id/actionBoxTop" android:layout_width="match_parent" android:layout_height="36dp" android:visibility="gone">
+    <ImageView android:id="@+id/buttonTop" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_button" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/actionTop" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:textStyle="bold"/>
+  </FrameLayout>
+  <TextView android:id="@+id/total" android:layout_width="match_parent" android:layout_height="wrap_content" android:textStyle="bold" android:gravity="center" android:paddingBottom="4dp" android:text="Open QureoCity" android:textColor="@color/qc_text" android:textSize="20sp" android:maxLines="1" android:ellipsize="end"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+    <TextView android:id="@+id/kidsTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textStyle="bold" android:textColor="@color/qc_text" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/staffTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textStyle="bold" android:textColor="@color/qc_text" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <ListView android:id="@+id/kids" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:divider="@null"/>
+    <ListView android:id="@+id/staff" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:divider="@null"/>
+  </LinearLayout>
+  <FrameLayout android:id="@+id/actionBox" android:layout_width="match_parent" android:layout_height="36dp" android:visibility="gone">
+    <ImageView android:id="@+id/button" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_button" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/action" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:textStyle="bold"/>
+  </FrameLayout>
+  </LinearLayout>
+</FrameLayout>

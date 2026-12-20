@@ -1,7 +1,7 @@
+import { useConfirmation } from '../components/ThemedConfirmation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -12,10 +12,9 @@ import {
 import { supabase } from '../lib/supabase';
 import { colors as C } from '../theme/tokens';
 import AdminLeaveRequests from './AdminLeaveRequests';
-import AdminPartyRequests from './AdminPartyRequests';
+import AdminParties from './AdminParties';
 import AdminRequestHistory from './AdminRequestHistory';
 import AdminExpiryAlerts from './AdminExpiryAlerts';
-import AdminPushHistory from './AdminPushHistory';
 import NativeMessageComposer from '../components/NativeMessageComposer';
 import type { MessageTemplateEvent, MessageTemplateValues } from '../lib/messageTemplates';
 
@@ -24,6 +23,7 @@ type Registration = {
   id: string;
   receipt_number: string;
   registration_type: 'new' | 'renewal' | 'special';
+  membership_display_type?: 'new' | 'renewal' | 'special';
   child_name: string;
   child_age?: number | null;
   gender?: string | null;
@@ -53,7 +53,8 @@ function displayDate(value: string | null | undefined) {
 }
 
 export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () => void; onOpenSettings?: () => void }) {
-  const [section, setSection] = useState<'hub' | 'registrations' | 'parties' | 'leave' | 'history' | 'expiry' | 'push'>('hub');
+  const { confirm } = useConfirmation();
+  const [section, setSection] = useState<'hub' | 'registrations' | 'parties' | 'leave' | 'history' | 'expiry'>('hub');
   const [rows, setRows] = useState<Registration[]>([]);
   const [registrationOffset, setRegistrationOffset] = useState(0);
   const [registrationHasMore, setRegistrationHasMore] = useState(false);
@@ -96,20 +97,18 @@ export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () =
     void loadRegistrationDetail(row);
   };
 
-  if (section === 'parties') return <AdminPartyRequests onBack={() => setSection('hub')} />;
+  if (section === 'parties') return <AdminParties backLabel="Requests" onBack={() => setSection('hub')} />;
   if (section === 'leave') return <AdminLeaveRequests onBack={() => setSection('hub')} />;
   if (section === 'history') return <AdminRequestHistory onBack={() => setSection('hub')} />;
   if (section === 'expiry') return <AdminExpiryAlerts onBack={() => setSection('hub')} />;
-  if (section === 'push') return <AdminPushHistory onBack={() => setSection('hub')} />;
 
   if (section === 'hub') {
     const routes = [
       { key: 'leave' as const, icon: '◷', title: 'Staff leave requests', detail: 'Review and respond to leave applications.' },
       { key: 'registrations' as const, icon: '＋', title: 'New registrations', detail: 'Membership, renewal, and special-day requests.', count: loading ? '…' : `${rows.length}${registrationHasMore ? '+' : ''}` },
-      { key: 'parties' as const, icon: '✦', title: 'Party requests', detail: 'Review upcoming bookings and customer requests.' },
+      { key: 'parties' as const, icon: '✦', title: 'Parties', detail: 'Requests, quotes, upcoming and past parties.' },
       { key: 'history' as const, icon: '↺', title: 'Registration history', detail: 'See recent decisions and completed requests.' },
       { key: 'expiry' as const, icon: '⌛', title: 'Membership expiry', detail: 'Review expired and soon-to-expire memberships.' },
-      { key: 'push' as const, icon: '◉', title: 'Push activity', detail: 'Inspect recent notification delivery attempts.' },
     ];
     return <View style={styles.root}><ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       <View style={styles.header}><Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}><Text style={styles.backText}>‹ Overview</Text></Pressable><Text style={styles.hubHeaderLabel}>Notifications</Text><View style={styles.headerSpacer} /></View>
@@ -124,13 +123,13 @@ export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () =
 
   const runAction = (row: Registration, action: 'confirm' | 'discard') => {
     const isConfirm = action === 'confirm';
-    Alert.alert(
-      isConfirm ? 'Confirm this request?' : 'Discard this request?',
+    confirm(
+      isConfirm ? 'Confirm this request?' : 'Decline this request?',
       `${row.child_name} · ${row.receipt_number}${isConfirm ? ' will be added to QureoCity records.' : ' will be removed from the pending review queue.'}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: isConfirm ? 'Confirm' : 'Discard',
+          text: isConfirm ? 'Confirm' : 'Decline',
           style: isConfirm ? 'default' : 'destructive',
           onPress: () => { void applyAction(row, action); },
         },
@@ -170,7 +169,7 @@ export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () =
       const eventDate = displayDate(detail.special_event_date ?? detail.plan_event_date);
       setMessageDraft({
         phone, event, title: `${special ? 'Special day' : 'Membership'} ${approved ? 'approved' : 'declined'}`,
-        values: { parent_name: detail.parent_name, child_name: detail.child_name, plan_name: detail.plan_name ?? '', request_type: row.registration_type === 'renewal' ? 'renewal' : special ? 'special-day' : 'membership', event_date: eventDate === '—' ? '' : eventDate, business_name: 'QureoCity' },
+        values: { parent_name: detail.parent_name, child_name: detail.child_name, plan_name: detail.plan_name ?? '', request_type: (row.membership_display_type ?? row.registration_type) === 'renewal' ? 'renewal' : special ? 'special-day' : 'membership', event_date: eventDate === '—' ? '' : eventDate, business_name: 'QureoCity' },
         initialMessage: approved
           ? special ? 'Hi {{parent_name}}, {{child_name}}’s registration for {{plan_name}} on {{event_date}} is confirmed. We look forward to welcoming you!' : 'Hi {{parent_name}}, {{child_name}}’s {{plan_name}} has been approved and their subscription is now active. We look forward to welcoming you!'
           : special ? 'Hi {{parent_name}}, unfortunately we’re unable to approve {{child_name}}’s {{request_type}} request for {{event_date}}. Please contact us if you have questions.' : 'Hi {{parent_name}}, unfortunately we’re unable to approve {{child_name}}’s {{request_type}} request at this time. Please contact us if you have any questions.',
@@ -200,7 +199,6 @@ export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () =
           <Pressable accessibilityRole="button" onPress={() => setSection('leave')} style={styles.queueTab}><Text style={styles.queueTabText}>Staff leave</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => setSection('history')} style={styles.queueTab}><Text style={styles.queueTabText}>Actions</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => setSection('expiry')} style={styles.queueTab}><Text style={styles.queueTabText}>Expiry</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setSection('push')} style={styles.queueTab}><Text style={styles.queueTabText}>Push log</Text></Pressable>
         </View>
 
         {error ? (
@@ -217,7 +215,7 @@ export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () =
           const expanded = expandedId === row.id;
           const detail = detailsById[row.id];
           const age = row.child_age;
-          const type = row.registration_type === 'renewal' ? 'Renewal' : row.registration_type === 'special' ? 'Special day' : 'New membership';
+          const type = (row.membership_display_type ?? row.registration_type) === 'renewal' ? 'Renewal' : row.registration_type === 'special' ? 'Special day' : 'New membership';
           return (
             <View key={row.id} style={styles.requestCard}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => void toggleRegistration(row)} style={styles.requestSummary}>
@@ -258,10 +256,10 @@ export default function AdminRequests({ onBack, onOpenSettings }: { onBack: () =
                   {detail.registration_type !== 'renewal' ? <Text style={styles.consentText}>Photo consent: {detail.photo_consent ? 'Yes' : 'No'} · WhatsApp updates: {detail.whatsapp_consent ? 'Yes' : 'No'}{detail.how_heard ? ` · Heard via ${detail.how_heard}` : ''}</Text> : null}
                   <View style={styles.actions}>
                     <Pressable accessibilityRole="button" disabled={busyId === row.id} onPress={() => runAction(row, 'discard')} style={[styles.actionButton, styles.discardButton, busyId === row.id && styles.disabled]}>
-                      <Text style={styles.discardText}>{busyId === row.id ? 'Working…' : 'Discard'}</Text>
+                      <Text style={styles.discardText}>{busyId === row.id ? 'Working…' : 'Decline'}</Text>
                     </Pressable>
                     <Pressable accessibilityRole="button" disabled={busyId === row.id} onPress={() => runAction(row, 'confirm')} style={[styles.actionButton, styles.confirmButton, busyId === row.id && styles.disabled]}>
-                      {busyId === row.id ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.confirmText}>{row.registration_type === 'renewal' ? 'Confirm renewal' : row.registration_type === 'special' ? 'Confirm special day' : 'Confirm membership'}</Text>}
+                      {busyId === row.id ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.confirmText}>{(row.membership_display_type ?? row.registration_type) === 'renewal' ? 'Confirm renewal' : row.registration_type === 'special' ? 'Confirm special day' : 'Confirm membership'}</Text>}
                     </Pressable>
                   </View>
                   </>}

@@ -186,6 +186,10 @@ The current website is the behavior reference. Port its existing workflows in sl
 9. **Meta inbox and insights (after general admin parity)** — add WhatsApp and Instagram customer-message inboxes plus Instagram post/account insights. Keep existing draft links behind the shared messaging adapter. Implement Meta API access and webhook processing only in trusted server functions; do not block the rest of the app on Meta business verification.
 10. **Admin AI** — chat first, then explicitly approved administrative actions after the mobile workflows and permissions are stable.
 
+## Future add-ons
+
+- **Staff-submitted membership requests.** Let authenticated staff select the child and plan and record the payment method reported by the customer. Record who submitted the request and whether it came from staff or the customer. Show the source beside the membership badge and the staff name and payment method in admin details. Keep access pending until an admin approves or activates the pass. Show the source as unknown for older requests without a recorded submitter.
+
 ## Decisions to confirm
 
 - Whether session extension applies only to timed walk-ins or to other active visit types too.

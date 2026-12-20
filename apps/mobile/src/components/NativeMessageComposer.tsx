@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../lib/supabase';
-import { colors as C } from '../theme/tokens';
+import { useFonts } from 'expo-font';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAppTheme, type StitchPalette } from '../theme/ThemeContext';
+import Icon from './Icon';
+import ThemedSwitch from './ThemedSwitch';
+import { FadeSwap, PopIn } from './Motion';
 import { MESSAGE_TEMPLATE_EVENTS, messageTemplateVariablesFor, birthdayTextFromDob, missingTemplateValues, renderMessageTemplate, unsupportedTemplateTokens, type MessageTemplateEvent, type MessageTemplateValues, type SavedMessageTemplate } from '../lib/messageTemplates';
 
 type Props = { open: boolean; onClose: () => void; title: string; phone: string; event: MessageTemplateEvent; values: MessageTemplateValues; initialMessage: string; canManageTemplates?: boolean };
 const normalizedPhone = (phone: string) => { const digits = phone.replace(/\D/g, ''); return digits.length === 10 ? `91${digits}` : digits; };
 
 export default function NativeMessageComposer({ open, onClose, title, phone, event, values, initialMessage, canManageTemplates = false }: Props) {
+  const { palette } = useAppTheme();
+  const [fontsLoaded] = useFonts({ LexendBold: require('../../assets/Lexend-Bold.ttf'), InstrumentMedium: require('../../assets/InstrumentSans-Medium.ttf') });
+  const styles = useMemo(() => makeStyles(palette, fontsLoaded), [palette, fontsLoaded]);
   const [templates, setTemplates] = useState<SavedMessageTemplate[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [message, setMessage] = useState(initialMessage);
@@ -80,20 +88,146 @@ export default function NativeMessageComposer({ open, onClose, title, phone, eve
     setNotice(makeDefault ? 'Saved as the default format.' : 'Format saved.');
   };
 
+  const eventLabel = MESSAGE_TEMPLATE_EVENTS.find(item => item.key === event)?.label;
+  const displayPhone = recipient.length === 12 && recipient.startsWith('91') ? `+91 ${recipient.slice(2, 7)} ${recipient.slice(7)}` : recipient ? `+${recipient}` : 'No phone number';
   return <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-    <View style={styles.root}><View style={styles.header}><View style={styles.headerCopy}><Text style={styles.eyebrow}>{MESSAGE_TEMPLATE_EVENTS.find(item => item.key === event)?.label.toUpperCase()}</Text><Text accessibilityRole="header" style={styles.title}>{title}</Text><Text style={styles.subtitle}>Review the personalized draft before it opens in your messaging app.</Text></View><Pressable accessibilityRole="button" onPress={onClose} style={styles.close}><Text style={styles.closeText}>Done</Text></Pressable></View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        {loading ? <ActivityIndicator color={C.plum} style={{ marginVertical: 18 }} /> : null}
-        {templates.length ? <View><Text style={styles.label}>Saved format</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.templateRow}>{templates.map(row => <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: row.id === selectedId }} onPress={() => choose(row)} style={[styles.templateChip, row.id === selectedId && styles.templateChipSelected]}><Text style={[styles.templateText, row.id === selectedId && styles.templateTextSelected]}>{row.name}{row.is_default ? ' · Default' : ''}</Text></Pressable>)}</ScrollView></View> : null}
-        <Text style={styles.label}>Message</Text><TextInput accessibilityLabel="Edit message draft" value={message} onChangeText={setMessage} multiline maxLength={2000} textAlignVertical="top" style={styles.messageInput} />
-        <View style={styles.preview}><Text style={styles.previewLabel}>PERSONALIZED PREVIEW</Text><Text style={styles.previewBody}>{preview || 'Your personalized message will appear here.'}</Text></View>
+    <SafeAreaView edges={['top', 'bottom']} style={styles.root}>
+      {/* Header: who the message goes to */}
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={onClose} style={styles.close}>
+          <Icon name="close" size={20} color={palette.text} />
+        </Pressable>
+        <View style={styles.headerCopy}>
+          {eventLabel ? <Text style={styles.eyebrow}>{eventLabel}</Text> : null}
+          <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>{title}</Text>
+          <View style={styles.phoneRow}><Icon name="phone" size={12} color={palette.textMuted} /><Text style={styles.subtitle}>{displayPhone}</Text></View>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {error ? <PopIn><Text accessibilityRole="alert" style={styles.error}>{error}</Text></PopIn> : null}
+        {loading ? <ActivityIndicator color={palette.primary} style={{ marginVertical: 18 }} /> : null}
+
+        {templates.length ? <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Format</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.templateRow}>
+            {templates.map(row => {
+              const on = row.id === selectedId;
+              return <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => choose(row)} style={[styles.chip, on && styles.chipOn]}>
+                <Text style={[styles.chipText, on && styles.chipTextOn]}>{row.name}{row.is_default ? ' · Default' : ''}</Text>
+              </Pressable>;
+            })}
+          </ScrollView>
+        </View> : null}
+
+        {/* Preview as a chat bubble */}
+        <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Preview</Text>
+          <FadeSwap swapKey={selectedId || 'custom'}>
+            <View style={styles.bubble}>
+              <Text style={styles.bubbleText} selectable>{preview || 'Your personalized message will appear here.'}</Text>
+            </View>
+          </FadeSwap>
+        </View>
         {missing.length || unsupported.length ? <Text style={styles.error}>{missing.length ? `Add values for: ${missing.join(', ')}. ` : ''}{unsupported.length ? `Unsupported fields: ${unsupported.map(key => `{{${key}}}`).join(', ')}` : ''}</Text> : null}
-        {canManageTemplates ? <View style={styles.manage}><Text style={styles.manageTitle}>Saved message formats</Text>{!newFormat ? <Pressable accessibilityRole="button" onPress={() => { setNewFormat(true); setSelectedId(''); setFormatName(''); setNotice(''); }} style={styles.secondaryButton}><Text style={styles.secondaryText}>Create another format</Text></Pressable> : null}<TextInput accessibilityLabel="Format name" value={formatName} onChangeText={setFormatName} maxLength={80} placeholder="Format name" placeholderTextColor={C.muted} style={styles.nameInput} /><View style={styles.fieldWrap}>{messageTemplateVariablesFor(activeEvent).map(item => <Pressable key={item.key} accessibilityRole="button" onPress={() => setMessage(current => `${current}${current && !current.endsWith(' ') ? ' ' : ''}{{${item.key}}}`)} style={styles.fieldChip}><Text style={styles.fieldText}>{item.label}</Text></Pressable>)}</View><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: makeDefault }} onPress={() => setMakeDefault(value => !value)} style={styles.defaultRow}><View style={[styles.checkbox, makeDefault && styles.checkboxSelected]}>{makeDefault ? <Text style={styles.checkmark}>✓</Text> : null}</View><Text style={styles.secondaryText}>Make this the default format</Text></Pressable><Pressable accessibilityRole="button" disabled={saving} onPress={() => void saveFormat()} style={styles.saveButton}><Text style={styles.saveText}>{saving ? 'Saving…' : 'Save format'}</Text></Pressable>{notice ? <Text style={styles.notice}>{notice}</Text> : null}</View> : null}
-        <View style={styles.channels}><Pressable accessibilityRole="button" disabled={cannotSend} onPress={() => void openChannel('whatsapp')} style={[styles.channelButton, styles.whatsapp, cannotSend && styles.disabled]}><Text style={styles.channelText}>Open WhatsApp</Text></Pressable><Pressable accessibilityRole="button" disabled={cannotSend} onPress={() => void openChannel('sms')} style={[styles.channelButton, styles.sms, cannotSend && styles.disabled]}><Text style={styles.smsText}>Open SMS</Text></Pressable></View><Text style={styles.footer}>The message is not sent automatically. Review and send it in the selected app.</Text>
+
+        <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Edit message</Text>
+          <TextInput accessibilityLabel="Edit message draft" value={message} onChangeText={setMessage} multiline maxLength={2000} textAlignVertical="top"
+            placeholderTextColor={palette.textMuted} style={styles.messageInput} />
+        </View>
+
+        {canManageTemplates ? <View style={styles.manage}>
+          <View style={styles.manageHeader}>
+            <Text style={styles.manageTitle}>Saved formats</Text>
+            {!newFormat ? <Pressable accessibilityRole="button" onPress={() => { setNewFormat(true); setSelectedId(''); setFormatName(''); setNotice(''); }} style={styles.linkButton}>
+              <Icon name="plus" size={14} color={palette.primary} /><Text style={styles.linkText}>New format</Text>
+            </Pressable> : null}
+          </View>
+          <TextInput accessibilityLabel="Format name" value={formatName} onChangeText={setFormatName} maxLength={80} placeholder="Format name" placeholderTextColor={palette.textMuted} style={styles.nameInput} />
+          <Text style={styles.hint}>Tap a field to add it to the message.</Text>
+          <View style={styles.fieldWrap}>
+            {messageTemplateVariablesFor(activeEvent).map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`Insert ${item.label}`}
+              onPress={() => setMessage(current => `${current}${current && !current.endsWith(' ') ? ' ' : ''}{{${item.key}}}`)} style={styles.fieldChip}>
+              <Text style={styles.fieldText}>+ {item.label}</Text>
+            </Pressable>)}
+          </View>
+          <View style={styles.defaultRow}>
+            <Text style={[styles.bodyText, { flex: 1 }]}>Make this the default format</Text>
+            <ThemedSwitch value={makeDefault} onValueChange={setMakeDefault} accessibilityLabel="Make this the default format" />
+          </View>
+          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void saveFormat()} style={[styles.secondaryButton, saving && styles.disabled]}>
+            <Text style={styles.secondaryText}>{saving ? 'Saving…' : 'Save format'}</Text>
+          </Pressable>
+          {notice ? <PopIn><Text style={styles.notice}>{notice}</Text></PopIn> : null}
+        </View> : null}
       </ScrollView>
-    </View>
+
+      {/* Send actions stay at the bottom */}
+      <View style={styles.footerBar}>
+        <View style={styles.channels}>
+          <Pressable accessibilityRole="button" disabled={cannotSend} onPress={() => void openChannel('sms')} style={[styles.channelButton, styles.sms, cannotSend && styles.disabled]}>
+            <Icon name="message" size={16} color={palette.text} /><Text style={styles.smsText}>SMS</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={cannotSend} onPress={() => void openChannel('whatsapp')} style={[styles.channelButton, styles.whatsapp, cannotSend && styles.disabled]}>
+            <Icon name="phone" size={16} color="#FFFFFF" /><Text style={styles.channelText}>Open WhatsApp</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.footer}>Nothing is sent automatically. You review and send it in the app.</Text>
+      </View>
+    </SafeAreaView>
   </Modal>;
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: C.canvas }, header: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 13, borderBottomWidth: 1, borderColor: C.line, backgroundColor: C.surface, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, headerCopy: { flex: 1 }, eyebrow: { color: C.plum, fontSize: 8, fontWeight: '900', letterSpacing: 1 }, title: { color: C.ink, fontSize: 17, fontWeight: '900', marginTop: 4 }, subtitle: { color: C.muted, fontSize: 10, lineHeight: 15, marginTop: 4 }, close: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 9 }, closeText: { color: C.plum, fontSize: 11, fontWeight: '900' }, content: { padding: 16, paddingBottom: 36, gap: 11 }, label: { color: C.ink, fontSize: 10, fontWeight: '900', marginBottom: 5 }, templateRow: { gap: 7, paddingBottom: 4 }, templateChip: { minHeight: 34, justifyContent: 'center', borderRadius: 10, paddingHorizontal: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }, templateChipSelected: { borderColor: C.plum, backgroundColor: C.plumTint }, templateText: { color: C.muted, fontSize: 9, fontWeight: '800' }, templateTextSelected: { color: C.plumDark }, messageInput: { minHeight: 126, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, color: C.ink, fontSize: 12, lineHeight: 18, padding: 11 }, preview: { borderRadius: 12, borderWidth: 1, borderColor: '#CFE0C7', backgroundColor: '#F1F7ED', padding: 11 }, previewLabel: { color: C.mint, fontSize: 8, fontWeight: '900', letterSpacing: .8 }, previewBody: { color: C.ink, fontSize: 11, lineHeight: 17, marginTop: 6 }, error: { color: C.coral, fontSize: 10, lineHeight: 15, padding: 9, borderRadius: 9, backgroundColor: '#FBE8E2' }, manage: { borderTopWidth: 1, borderColor: C.line, paddingTop: 12, gap: 8 }, manageTitle: { color: C.ink, fontSize: 11, fontWeight: '900' }, nameInput: { minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, color: C.ink, fontSize: 11, paddingHorizontal: 10 }, fieldWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 }, fieldChip: { minHeight: 30, borderRadius: 15, backgroundColor: C.plumTint, justifyContent: 'center', paddingHorizontal: 9 }, fieldText: { color: C.plumDark, fontSize: 8, fontWeight: '700' }, defaultRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34 }, checkbox: { width: 18, height: 18, borderRadius: 5, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, checkboxSelected: { backgroundColor: C.plum, borderColor: C.plum }, checkmark: { color: '#FFF', fontSize: 11, fontWeight: '900' }, secondaryButton: { minHeight: 34, alignSelf: 'flex-start', justifyContent: 'center', borderRadius: 9, paddingHorizontal: 9, backgroundColor: C.plumTint }, secondaryText: { color: C.plumDark, fontSize: 9, fontWeight: '800' }, saveButton: { minHeight: 39, borderRadius: 10, backgroundColor: C.plum, alignItems: 'center', justifyContent: 'center' }, saveText: { color: '#FFF', fontSize: 10, fontWeight: '900' }, notice: { color: C.mint, fontSize: 9, fontWeight: '800' }, channels: { flexDirection: 'row', gap: 8, marginTop: 5 }, channelButton: { flex: 1, minHeight: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }, whatsapp: { backgroundColor: '#237A4B' }, sms: { borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }, channelText: { color: '#FFF', fontSize: 10, fontWeight: '900' }, smsText: { color: C.ink, fontSize: 10, fontWeight: '900' }, disabled: { opacity: .45 }, footer: { color: C.muted, fontSize: 8, textAlign: 'center', marginTop: 2 } });
+const WHATSAPP_GREEN = '#1DAA61';
+const makeStyles = (p: StitchPalette, fonts: boolean) => {
+  const body = fonts ? { fontFamily: 'InstrumentMedium' } : {};
+  const head = fonts ? { fontFamily: 'LexendBold', fontWeight: 'normal' as const } : { fontWeight: '800' as const };
+  const dark = p.mode === 'dark';
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: p.bg },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: p.outline },
+    close: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surfaceHigh },
+    headerCopy: { flex: 1, gap: 2 },
+    eyebrow: { ...body, color: dark ? p.accentYellow : p.primary, fontSize: 12 },
+    title: { ...head, color: p.text, fontSize: 20 },
+    phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    subtitle: { ...body, color: p.textMuted, fontSize: 13 },
+    content: { padding: 18, paddingBottom: 28, gap: 18 },
+    label: { ...body, color: p.textMuted, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase' },
+    bodyText: { ...body, color: p.text, fontSize: 15 },
+    hint: { ...body, color: p.textMuted, fontSize: 12 },
+    templateRow: { gap: 8, paddingRight: 8 },
+    chip: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: p.surfaceHigh },
+    chipOn: { backgroundColor: p.primary },
+    chipText: { ...body, color: p.text, fontSize: 13 },
+    chipTextOn: { color: p.onPrimary },
+    bubble: { alignSelf: 'flex-end', maxWidth: '92%', borderRadius: 18, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 11,
+      backgroundColor: dark ? 'rgba(29,170,97,0.22)' : '#DCF8C6' },
+    bubbleText: { ...body, color: p.text, fontSize: 15, lineHeight: 21 },
+    messageInput: { ...body, minHeight: 120, borderRadius: 16, backgroundColor: p.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: p.outline, color: p.text, fontSize: 15, lineHeight: 21, padding: 14 },
+    error: { ...body, color: p.crimson, fontSize: 13, lineHeight: 18, padding: 12, borderRadius: 12, backgroundColor: p.crimsonBg },
+    manage: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: p.outline, paddingTop: 16, gap: 10 },
+    manageHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    manageTitle: { ...head, color: p.text, fontSize: 17 },
+    linkButton: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 },
+    linkText: { ...body, color: p.primary, fontSize: 14 },
+    nameInput: { ...body, minHeight: 46, borderRadius: 14, backgroundColor: p.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: p.outline, color: p.text, fontSize: 15, paddingHorizontal: 14 },
+    fieldWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    fieldChip: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: p.purpleBg },
+    fieldText: { ...body, color: dark ? p.text : p.primary, fontSize: 12 },
+    defaultRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+    secondaryButton: { borderRadius: 999, paddingVertical: 12, alignItems: 'center', backgroundColor: p.surfaceHigh },
+    secondaryText: { ...body, color: p.text, fontSize: 15 },
+    notice: { ...body, color: p.emerald, fontSize: 13 },
+    footerBar: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 10, gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: p.outline, backgroundColor: p.bg },
+    channels: { flexDirection: 'row', gap: 10 },
+    channelButton: { flexDirection: 'row', gap: 8, minHeight: 50, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+    whatsapp: { flex: 1, backgroundColor: WHATSAPP_GREEN },
+    sms: { backgroundColor: p.surfaceHigh },
+    channelText: { ...body, color: '#FFFFFF', fontSize: 15 },
+    smsText: { ...body, color: p.text, fontSize: 15 },
+    disabled: { opacity: 0.45 },
+    footer: { ...body, color: p.textMuted, fontSize: 12, textAlign: 'center' },
+  });
+};

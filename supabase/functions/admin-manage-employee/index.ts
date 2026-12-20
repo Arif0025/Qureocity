@@ -51,7 +51,7 @@ Deno.serve(async (request) => {
     const temporaryPassword = crypto.randomUUID().replaceAll('-', '').slice(0, 16);
     const { data: created, error: createError } = await adminClient.auth.admin.createUser({ email, password: temporaryPassword, email_confirm: true });
     if (createError || !created.user) return response({ error: createError?.message ?? 'Could not create the sign-in account.' }, 400);
-    const { error: insertError } = await adminClient.from('employees').insert({ id: created.user.id, name, role });
+    const { error: insertError } = await adminClient.from('employees').insert({ id: created.user.id, name, role, must_change_password: true });
     if (insertError) {
       await adminClient.auth.admin.deleteUser(created.user.id);
       return response({ error: insertError.message }, 400);
@@ -69,6 +69,9 @@ Deno.serve(async (request) => {
     const temporaryPassword = crypto.randomUUID().replaceAll('-', '').slice(0, 16);
     const { error: updateError } = await adminClient.auth.admin.updateUserById(employeeId, { password: temporaryPassword });
     if (updateError) return response({ error: updateError.message }, 400);
+    // The employee must pick their own password at next sign-in.
+    const { error: flagError } = await adminClient.from('employees').update({ must_change_password: true }).eq('id', employeeId);
+    if (flagError) return response({ temporaryPassword, warning: 'Password reset, but the app could not be told to ask for a new one.' });
     return response({ temporaryPassword });
   }
 

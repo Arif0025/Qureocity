@@ -1,0 +1,15 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/countRoot" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_panel" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+  <ImageView android:id="@+id/glassHighlight" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_glass_highlight" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:padding="6dp">
+    <TextView android:id="@+id/countBrand" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="QureoCity" android:textStyle="bold" android:textColor="@color/qc_text" android:maxLines="1" android:includeFontPadding="false"/>
+    <TextView android:id="@+id/countKids" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:textStyle="bold" android:textSize="36sp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="16sp" android:autoSizeMaxTextSize="44sp" android:includeFontPadding="false" android:maxLines="1"/>
+    <TextView android:id="@+id/countLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Open app" android:textColor="@color/qc_text" android:maxLines="1" android:includeFontPadding="false"/>
+    <TextView android:id="@+id/countStaff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" android:maxLines="1" android:includeFontPadding="false"/>
+    <FrameLayout android:id="@+id/countFooter" android:layout_width="match_parent" android:layout_height="24dp" android:layout_marginTop="4dp" android:visibility="gone">
+      <ImageView android:id="@+id/countBadge" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/qc_button" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+      <TextView android:id="@+id/countTotal" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textStyle="bold" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp"/>
+    </FrameLayout>
+  </LinearLayout>
+</FrameLayout>

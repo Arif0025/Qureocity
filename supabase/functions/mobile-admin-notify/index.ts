@@ -39,14 +39,22 @@ Deno.serve(async (request) => {
   const message = typeof payload.message === 'string' ? payload.message.trim().slice(0, 500) : '';
   if (!employeeId || !title || !message) return response({ error: 'Employee, title, and message are required.' }, 400);
 
-  const { data: target, error: targetError } = await service.from('employees').select('id,role').eq('id', employeeId).maybeSingle();
+  const { data: target, error: targetError } = await service.from('employees').select('id,role,paused_at').eq('id', employeeId).maybeSingle();
   if (targetError) return response({ error: 'Could not load that employee.' }, 500);
-  if (!target || target.role !== 'staff') return response({ error: 'Choose an active staff member.' }, 404);
+  if (!target || target.role !== 'staff' || target.paused_at) return response({ error: 'Choose an active staff member.' }, 404);
+
+  const { error: inboxError } = await service.from('employee_notifications').insert({
+    user_id: employeeId,
+    category: 'admin',
+    title,
+    body: message,
+    target_url: '/employee?tab=home',
+  });
+  if (inboxError) return response({ error: 'Could not save the staff alert.' }, 500);
 
   const { data: devices, error: deviceError } = await service.from('mobile_push_devices')
     .select('id,expo_push_token,device_label').eq('user_id', employeeId);
-  if (deviceError) return response({ error: 'Could not load the staff member’s mobile devices.' }, 500);
-  if (!devices?.length) return response({ error: 'This staff member has no mobile device registered for notifications.' }, 404);
+  if (deviceError || !devices?.length) return response({ ok: true, sent: 0, total: 0 });
 
   let pushPayload: { data?: { status?: string; message?: string; details?: { error?: string } }[] };
   try {
@@ -55,17 +63,17 @@ Deno.serve(async (request) => {
       headers: { Accept: 'application/json', 'Accept-encoding': 'gzip, deflate', 'Content-Type': 'application/json' },
       body: JSON.stringify(devices.map((device) => ({
         to: device.expo_push_token,
-        title,
-        body: message,
+        title: 'QureoCity staff alert',
+        body: 'Open QureoCity to read your message.',
         sound: 'default',
         channelId: 'staff-updates',
         data: { event: 'manual_nudge', url: '/employee?tab=home' },
       }))),
     });
-    if (!pushResponse.ok) return response({ error: 'Expo could not accept the notification. Try again.' }, 502);
+    if (!pushResponse.ok) return response({ ok: true, sent: 0, total: devices.length });
     pushPayload = await pushResponse.json();
   } catch {
-    return response({ error: 'Could not reach the notification service.' }, 502);
+    return response({ ok: true, sent: 0, total: devices.length });
   }
 
   const tickets = Array.isArray(pushPayload.data) ? pushPayload.data : [];
@@ -83,14 +91,5 @@ Deno.serve(async (request) => {
       p_result: ticket?.status === 'ok' ? 'sent' : ticket?.details?.error === 'DeviceNotRegistered' ? 'gone' : 'failed',
     });
   }));
-  if (sent === 0) return response({ error: 'The notification did not reach any registered device.' }, 502);
-
-  await service.from('employee_notifications').insert({
-    user_id: employeeId,
-    category: 'admin',
-    title,
-    body: message,
-    target_url: '/employee?tab=home',
-  });
   return response({ ok: true, sent, total: devices.length });
 });

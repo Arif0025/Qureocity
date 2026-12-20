@@ -2,12 +2,13 @@
   "expo": {
     "name": "QureoCity",
     "slug": "qureocity-staff",
-    "version": "1.0.2",
+    "version": "1.0.9",
     "orientation": "portrait",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
+      "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
       "url": "https://u.expo.dev/bd79991c-66b1-4b72-a800-56205ceb4c16"
@@ -21,13 +22,13 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "3"
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.qureocity.staff",
-      "versionCode": 3,
+      "versionCode": 10,
       "adaptiveIcon": {
-        "backgroundColor": "#000000",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -51,7 +52,16 @@
         "expo-notifications",
         {
           "defaultChannel": "staff-updates",
+          "icon": "./assets/notification-icon.png",
           "color": "#7A558C"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "QureoCity uses the camera to capture your employee photo and registration documents.",
+          "photosPermission": "QureoCity lets you choose an employee photo from your library.",
+          "microphonePermission": false
         }
       ],
       "expo-sharing",
@@ -62,7 +72,8 @@
             "buildArchs": ["armeabi-v7a", "arm64-v8a"]
           }
         }
-      ]
+      ],
+      "./plugins/withAutofillHighlight"
     ],
     "extra": {
       "eas": {

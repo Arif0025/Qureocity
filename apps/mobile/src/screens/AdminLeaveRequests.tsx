@@ -1,24 +1,17 @@
+import { useConfirmation } from '../components/ThemedConfirmation';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { venueDays } from '../lib/leaveDates';
 import { colors as C } from '../theme/tokens';
 
 type LeaveRow = { id: string; employee_id: string; employee_name: string; start_date: string; end_date: string; reason: string; status: 'pending' | 'approved' | 'rejected'; paid_dates: string[]; review_note: string | null; created_at: string; scheduled_shift_hours: number | null; salary_type: 'monthly' | 'hourly' | null };
 type PaidCount = { employee_id: string; paid_days: number };
 
-function venueDays(start: string, end: string) {
-  const days: string[] = [];
-  const cursor = new Date(`${start.slice(0, 10)}T00:00:00Z`);
-  const last = new Date(`${end.slice(0, 10)}T00:00:00Z`);
-  while (cursor <= last && days.length < 92) {
-    if (cursor.getUTCDay() !== 2) days.push(cursor.toISOString().slice(0, 10));
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return days;
-}
 function dateLabel(value: string) { return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); }
 
 export default function AdminLeaveRequests({ onBack }: { onBack: () => void }) {
+  const { confirm } = useConfirmation();
   const [rows, setRows] = useState<LeaveRow[]>([]);
   const [paidCounts, setPaidCounts] = useState<Record<string, number>>({});
   const [paidDates, setPaidDates] = useState<Record<string, string[]>>({});
@@ -47,7 +40,7 @@ export default function AdminLeaveRequests({ onBack }: { onBack: () => void }) {
   useEffect(() => { void load(); }, [load]);
 
   const review = (row: LeaveRow, decision: 'approved' | 'rejected') => {
-    Alert.alert(decision === 'approved' ? 'Approve leave?' : 'Decline leave?', `${row.employee_name} · ${dateLabel(row.start_date)} – ${dateLabel(row.end_date)}`, [
+    confirm(decision === 'approved' ? 'Approve leave?' : 'Decline leave?', `${row.employee_name} · ${dateLabel(row.start_date)} – ${dateLabel(row.end_date)}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: decision === 'approved' ? 'Approve' : 'Decline', style: decision === 'approved' ? 'default' : 'destructive', onPress: () => { void applyReview(row, decision); } },
     ]);

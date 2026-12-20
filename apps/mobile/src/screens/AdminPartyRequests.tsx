@@ -1,5 +1,6 @@
+import { useConfirmation } from '../components/ThemedConfirmation';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { colors as C } from '../theme/tokens';
 import NativeMessageComposer from '../components/NativeMessageComposer';
@@ -12,6 +13,7 @@ const dateTime = (value: string) => new Date(value).toLocaleString('en-IN', { ti
 const birthdayDate = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
 export default function AdminPartyRequests({ onBack }: { onBack: () => void }) {
+  const { confirm } = useConfirmation();
   const [rows, setRows] = useState<Booking[]>([]);
   const [quotes, setQuotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -65,13 +67,13 @@ export default function AdminPartyRequests({ onBack }: { onBack: () => void }) {
     setBusyId(null);
     if (updateError) { setError(`${updateError.message}${updateError.code ? ` (${updateError.code})` : ''}`); return; }
     setRows((current) => status === 'quoted' ? current.map((item) => item.id === booking.id ? { ...item, status, admin_quote: quoteAmount ?? null } : item) : current.filter((item) => item.id !== booking.id));
-    if (status === 'cancelled') Alert.alert('Prepare a message?', 'Would you like to open the saved decline format for this family?', [{ text: 'No, close', style: 'cancel' }, { text: 'Yes, write message', onPress: () => draftMessage(booking, status, quoteAmount) }]);
+    if (status === 'cancelled') confirm('Prepare a message?', 'Would you like to open the saved decline format for this family?', [{ text: 'No, close', style: 'cancel' }, { text: 'Yes, write message', onPress: () => draftMessage(booking, status, quoteAmount) }]);
     else draftMessage(booking, status, quoteAmount);
   };
 
   const confirmAction = (booking: Booking, status: 'confirmed' | 'cancelled' | 'quoted', amount?: number) => {
     const label = status === 'confirmed' ? 'Approve booking?' : status === 'cancelled' ? 'Decline booking?' : 'Save quote?';
-    Alert.alert(label, `${booking.child_name} · ${dateTime(booking.starts_at)}${amount === undefined ? '' : ` · ₹${amount.toLocaleString('en-IN')}`}`, [
+    confirm(label, `${booking.child_name} · ${dateTime(booking.starts_at)}${amount === undefined ? '' : ` · ₹${amount.toLocaleString('en-IN')}`}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: status === 'confirmed' ? 'Approve' : status === 'cancelled' ? 'Decline' : 'Save quote', style: status === 'cancelled' ? 'destructive' : 'default', onPress: () => { void updateStatus(booking, status, amount); } },
     ]);
